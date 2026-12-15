@@ -333,7 +333,11 @@ class LunarForgeGame {
   _canOpenShop() {
     return !this.state.isMoving && this.state.phase === 'round_clear';
   }
-
+  _bindEvents() {
+    this.canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e));
+    window.addEventListener('pointermove', (e) => this._onPointerMove(e));
+    window.addEventListener('pointerup', (e) => this._onPointerUp(e));
+    
   _bindEvents() {
   this.canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
