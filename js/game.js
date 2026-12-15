@@ -123,6 +123,7 @@ class LunarForgeGame {
   startNewGame(startStage = 1, showTitle = false) {
     const safeStage = startStage <= 1 ? 1 : Math.min(startStage, Math.max(1, this.maxClearedStage));
 
+    this._chargingPointerId = null;
     this.state = {
       mode: 'challenge',
       phase: 'playing', // 'playing' | 'round_clear' | 'game_over'
@@ -334,22 +335,27 @@ class LunarForgeGame {
     return !this.state.isMoving && this.state.phase === 'round_clear';
   }
   _bindEvents() {
+    // Prevent browser gestures on the game canvas, not on the surrounding UI.
+    this.canvas.style.touchAction = 'none';
+    this.canvas.style.userSelect = 'none';
+    this.canvas.style.webkitUserSelect = 'none';
+    this.canvas.style.webkitTouchCallout = 'none';
+
     this.canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e));
     window.addEventListener('pointermove', (e) => this._onPointerMove(e));
     window.addEventListener('pointerup', (e) => this._onPointerUp(e));
-    
-  _bindEvents() {
-  this.canvas.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
+    window.addEventListener('pointercancel', (e) => this._onPointerCancel(e));
+    this.canvas.addEventListener('lostpointercapture', (e) => this._onPointerCancel(e));
+    window.addEventListener('blur', () => this._cancelPowerCharge());
 
-  if (e.pointerType === 'mouse' && e.button === 2) {
-    if (this.state.chargingPower) {
-      this.state.chargingPower = false;
-      this.state.aimPower = 0;
-      sound.playClick();
-    }
-  }
-});
+    this.canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      // A mobile long press must not cancel an active shot.
+      if (e.pointerType === 'mouse' && e.button === 2 && this.state.chargingPower) {
+        this._cancelPowerCharge();
+        sound.playClick();
+      }
+    });
 
     window.addEventListener('keydown', (e) => {
       if (this.state.titleOpen) {
@@ -373,8 +379,7 @@ class LunarForgeGame {
         } else if (this.state.shopOpen) {
           this._closeShop();
         } else if (this.state.chargingPower) {
-          this.state.chargingPower = false;
-          this.state.aimPower = 0;
+          this._cancelPowerCharge();
         }
       }
     });
@@ -552,7 +557,14 @@ class LunarForgeGame {
   }
 
   _onPointerDown(e) {
-    if (e.button === 2) return;
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      if (this.state.chargingPower) {
+        this._cancelPowerCharge();
+        sound.playClick();
+      }
+      return;
+    }
+    if (e.button !== 0 || e.isPrimary === false || this.state.chargingPower) return;
     sound.unlock();
     if (this.state.shopOpen || this.state.titleOpen) return;
 
@@ -581,6 +593,7 @@ class LunarForgeGame {
       this.state.aimCursorY = pos.y;
     }
 
+    this._chargingPointerId = e.pointerId;
     this.state.chargingPower = true;
     this.state.powerSweepDir = 1;
     this.state.aimPower = 0.08;
@@ -590,6 +603,8 @@ class LunarForgeGame {
   }
 
   _onPointerMove(e) {
+    if (e.isPrimary === false) return;
+    if (this.state.chargingPower && e.pointerId !== this._chargingPointerId) return;
     if (this.state.shopOpen || this.state.titleOpen) return;
     const pos = this.renderer.clientToScreen(e.clientX, e.clientY);
 
@@ -614,11 +629,26 @@ class LunarForgeGame {
     }
   }
 
-  _onPointerUp() {
-    if (!this.state.chargingPower) return;
-    const power = this.state.aimPower;
+  _cancelPowerCharge() {
+    this._chargingPointerId = null;
     this.state.chargingPower = false;
     this.state.aimPower = 0;
+  }
+
+  _onPointerCancel(e) {
+    if (this.state.chargingPower && e.pointerId === this._chargingPointerId) {
+      this._cancelPowerCharge();
+    }
+  }
+
+  _onPointerUp(e) {
+    if (!this.state.chargingPower || e.pointerId !== this._chargingPointerId) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      this._cancelPowerCharge();
+      return;
+    }
+    const power = this.state.aimPower;
+    this._cancelPowerCharge();
 
     if (power >= 0.05) {
       this._fireShot(power);
