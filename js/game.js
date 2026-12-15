@@ -335,17 +335,17 @@ class LunarForgeGame {
   }
 
   _bindEvents() {
-    this.canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e));
-    window.addEventListener('pointermove', (e) => this._onPointerMove(e));
-    window.addEventListener('pointerup', (e) => this._onPointerUp(e));
-    this.canvas.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      if (this.state.chargingPower) {
-        this.state.chargingPower = false;
-        this.state.aimPower = 0;
-        sound.playClick();
-      }
-    });
+  this.canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+
+  if (e.pointerType === 'mouse' && e.button === 2) {
+    if (this.state.chargingPower) {
+      this.state.chargingPower = false;
+      this.state.aimPower = 0;
+      sound.playClick();
+    }
+  }
+});
 
     window.addEventListener('keydown', (e) => {
       if (this.state.titleOpen) {
