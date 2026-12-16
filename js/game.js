@@ -19,14 +19,31 @@ const {
 
 const STORAGE_BEST_KEY = 'lunar_forge_best_score_v3';
 const STORAGE_CLEARED_KEY = 'lunar_forge_max_cleared_stage_v1';
+const STORAGE_REACHED_KEY = 'lunar_pocket_max_reached_stage_v1';
+
+function safeGetStorage(key) {
+  try { return localStorage.getItem(key); } catch (_) { return null; }
+}
+
+function safeSetStorage(key, val) {
+  try { localStorage.setItem(key, String(val)); } catch (_) {}
+}
 
 class LunarForgeGame {
   constructor() {
     this.canvas = document.getElementById('gameCanvas');
     this.renderer = new LunarBallRenderer(this.canvas);
-    this.bestScore = Number(localStorage.getItem(STORAGE_BEST_KEY) || 5000);
-    this.maxClearedStage = Number(localStorage.getItem(STORAGE_CLEARED_KEY) || 0);
-    this.selectedContinueStage = Math.max(1, this.maxClearedStage);
+    this.bestScore = Number(safeGetStorage(STORAGE_BEST_KEY) || 5000);
+
+    // Migrate previous cleared-stage save seamlessly (+1 -> reached stage)
+    const legacyCleared = Number(safeGetStorage(STORAGE_CLEARED_KEY) || 0);
+    const storedReached = Number(safeGetStorage(STORAGE_REACHED_KEY) || 1);
+    this.maxReachedStage = Math.max(1, storedReached, legacyCleared > 0 ? legacyCleared + 1 : 1);
+    if (this.maxReachedStage > storedReached) {
+      safeSetStorage(STORAGE_REACHED_KEY, this.maxReachedStage);
+    }
+
+    this.selectedContinueStage = this.maxReachedStage;
     this.activeTab = 'cue';
 
     this._cacheDOM();
@@ -83,10 +100,18 @@ class LunarForgeGame {
     };
   }
 
+  _recordReachedStage(stageNum) {
+    if (stageNum > this.maxReachedStage) {
+      this.maxReachedStage = stageNum;
+      this.selectedContinueStage = this.maxReachedStage;
+      safeSetStorage(STORAGE_REACHED_KEY, this.maxReachedStage);
+    }
+  }
+
   _syncContinueUI() {
-    const hasCleared = this.maxClearedStage >= 1;
-    if (this.selectedContinueStage > this.maxClearedStage) {
-      this.selectedContinueStage = Math.max(1, this.maxClearedStage);
+    const hasProgress = this.maxReachedStage >= 2;
+    if (this.selectedContinueStage > this.maxReachedStage) {
+      this.selectedContinueStage = this.maxReachedStage;
     }
     if (this.selectedContinueStage < 1) this.selectedContinueStage = 1;
 
@@ -94,34 +119,34 @@ class LunarForgeGame {
     const spec = getStageSpec(this.selectedContinueStage);
     const fullLabel = `${stageLabel} · ${spec.label}`;
 
-    this.dom.titleContinueBox.classList.toggle('hidden', !hasCleared);
-    this.dom.goContinueBox.classList.toggle('hidden', !hasCleared);
+    this.dom.titleContinueBox.classList.toggle('hidden', !hasProgress);
+    this.dom.goContinueBox.classList.toggle('hidden', !hasProgress);
 
-    if (hasCleared) {
+    if (hasProgress) {
       this.dom.lblContStage.textContent = fullLabel;
       this.dom.lblGoContStage.textContent = fullLabel;
       this.dom.btnContPrev.disabled = this.selectedContinueStage <= 1;
-      this.dom.btnContNext.disabled = this.selectedContinueStage >= this.maxClearedStage;
+      this.dom.btnContNext.disabled = this.selectedContinueStage >= this.maxReachedStage;
       this.dom.btnGoPrev.disabled = this.selectedContinueStage <= 1;
-      this.dom.btnGoNext.disabled = this.selectedContinueStage >= this.maxClearedStage;
+      this.dom.btnGoNext.disabled = this.selectedContinueStage >= this.maxReachedStage;
     }
   }
 
   _shiftContinueStage(delta) {
-    if (this.maxClearedStage < 1) return;
+    if (this.maxReachedStage < 2) return;
     this.selectedContinueStage = Math.max(
       1,
-      Math.min(this.maxClearedStage, this.selectedContinueStage + delta)
+      Math.min(this.maxReachedStage, this.selectedContinueStage + delta)
     );
     sound.playClick();
     this._syncContinueUI();
   }
 
   /**
-   * Start a fresh run from stageNum (1 for New Game, or 1..maxClearedStage for Continue with 0 CR & 0 Score!).
+   * Start a fresh run from stageNum (1 for New Game, or 1..maxReachedStage for Continue with 0 CR & 0 Score!).
    */
   startNewGame(startStage = 1, showTitle = false) {
-    const safeStage = startStage <= 1 ? 1 : Math.min(startStage, Math.max(1, this.maxClearedStage));
+    const safeStage = startStage <= 1 ? 1 : Math.min(startStage, this.maxReachedStage);
 
     this.state = {
       mode: 'challenge',
@@ -800,7 +825,7 @@ class LunarForgeGame {
     if (this.state.totalScore > this.bestScore) {
       this.bestScore = this.state.totalScore;
       this.state.bestScore = this.bestScore;
-      localStorage.setItem(STORAGE_BEST_KEY, String(this.bestScore));
+      safeSetStorage(STORAGE_BEST_KEY, this.bestScore);
     }
 
     this._spawnPopup(x, y, label, color, points >= 600 ? 12 : 10.5);
@@ -858,12 +883,8 @@ class LunarForgeGame {
   _triggerStageClear() {
     this.state.phase = 'round_clear';
 
-    // Persist highest CLEARED stage for Continue system!
-    if (this.state.round > this.maxClearedStage) {
-      this.maxClearedStage = this.state.round;
-      this.selectedContinueStage = this.maxClearedStage;
-      localStorage.setItem(STORAGE_CLEARED_KEY, String(this.maxClearedStage));
-    }
+    // Immediately save the NEXT unlocked/reached stage so Continue lets you resume right there!
+    this._recordReachedStage(this.state.round + 1);
     this._syncContinueUI();
 
     // Money source #2: Remaining Lives Bonus on Stage Clear
@@ -885,6 +906,7 @@ class LunarForgeGame {
 
   _startNextRound() {
     this.state.round += 1;
+    this._recordReachedStage(this.state.round);
     this.state.phase = 'playing';
     this.state.roundScore = 0;
     this.state.maxLives = TABLE.startLives + this.state.upgrades.maxLives;
