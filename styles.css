@@ -45,6 +45,7 @@ html, body {
 .arcade-room {
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -57,7 +58,7 @@ html, body {
 .arcade-viewport {
   position: relative;
   aspect-ratio: 400 / 660;
-  height: min(calc(100vh - 16px), calc((100vw - 16px) * (660 / 400)));
+  height: min(calc(100dvh - 16px), calc((100vw - 16px) * (660 / 400)));
   width: auto;
   max-width: calc(100vw - 16px);
   background: #000;
@@ -68,6 +69,23 @@ html, body {
     0 18px 55px rgba(0, 0, 0, 0.88),
     0 0 42px rgba(232, 72, 216, 0.16);
   overflow: hidden;
+}
+
+/* Portrait / Mobile screens: flush to the very top with zero black top gap! */
+@media (max-aspect-ratio: 400 / 660), (max-width: 600px) {
+  .arcade-room {
+    align-items: flex-start;
+    padding: env(safe-area-inset-top, 0px) 0 0 0;
+  }
+
+  .arcade-viewport {
+    width: min(100vw, calc((100dvh - env(safe-area-inset-top, 0px)) * (400 / 660)));
+    height: auto;
+    max-width: 100vw;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px));
+    border-width: 0 0 3px 0;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.85);
+  }
 }
 
 #gameCanvas {
